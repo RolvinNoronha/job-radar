@@ -9,8 +9,9 @@
 /.env
 /config.yaml
 /config.yaml.bak
-/resume.*
-!/resume.example.txt
+/resume.pdf
+/resume.docx
+/resume.txt
 !jobradar/resume.py
 /resumes/
 /private/

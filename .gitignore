@@ -1,8 +1,9 @@
 # secrets and personal data — never commit these
 run.sh
 config.yaml
-resume.*
-!resume.example.txt
+/resume.*
+!/resume.example.txt
+!jobradar/resume.py
 .resume_profile.json
 .resume_details.json
 
