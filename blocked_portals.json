@@ -1,0 +1,26 @@
+{
+ "about": "Job portals: sites that list other companies' jobs. They are never the employer, so Job Radar never adds one as a company, never scans it, and drops job links that point to it from careers pages. Add a site under 'domains' (subdomains are covered: 'indeed.com' also blocks 'in.indeed.com'). Add a company name under 'names' to block that exact name whatever its careers link is (for a portal that runs its own job board, like Built In on Greenhouse). 'allow' lists an employer's own careers site under a blocked domain (careers.linkedin.com lists LinkedIn's own jobs, not other companies'), which stays readable.",
+ "domains": [
+  "builtin.com", "builtinnyc.com", "builtinchicago.org", "builtinla.com", "builtinboston.com",
+  "builtinsf.com", "builtinaustin.com", "builtinseattle.com", "builtincolorado.com",
+  "naukri.com", "foundit.in", "monsterindia.com", "monster.com", "shine.com", "timesjobs.com",
+  "indeed.com", "indeed.co.in", "glassdoor.com", "glassdoor.co.in", "linkedin.com",
+  "instahyre.com", "cutshort.io", "hirist.tech", "hirist.com", "iimjobs.com", "internshala.com",
+  "apna.co", "workindia.in", "freshersworld.com", "placementindia.com", "rozgar.com", "jooble.org",
+  "unstop.com", "wellfound.com", "angel.co", "angellist.com", "workatastartup.com",
+  "ambitionbox.com", "simplyhired.com", "ziprecruiter.com", "careerbuilder.com", "dice.com",
+  "adzuna.com", "adzuna.in", "talent.com", "careerjet.com", "careerjet.co.in", "jobrapido.com",
+  "remoteok.com", "weworkremotely.com", "remotive.com", "himalayas.app", "jobgether.com",
+  "hiring.cafe", "otta.com", "welcometothejungle.com", "arc.dev", "uplers.com", "jobhai.com",
+  "hirect.in", "jobsforher.com", "herkey.com", "fresherslive.com", "freshersnow.com",
+  "jobsora.com", "whatjobs.com", "jobleads.com", "lensa.com", "flexjobs.com", "remote.co",
+  "workingnomads.com", "dynamitejobs.com", "nodesk.co", "jobspresso.co", "updazz.com",
+  "quikr.com", "olx.in"
+ ],
+ "names": [
+  "Built In"
+ ],
+ "allow": [
+  "careers.linkedin.com", "careers.olx.in"
+ ]
+}

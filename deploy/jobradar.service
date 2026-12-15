@@ -1,0 +1,16 @@
+[Unit]
+Description=Job Radar Web UI & Auto-Scanner
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/opt/jobradar
+Environment=PYTHONIOENCODING=utf-8
+ExecStart=/bin/bash /opt/jobradar/run-web.sh
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

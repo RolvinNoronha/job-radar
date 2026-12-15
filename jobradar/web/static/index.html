@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Job Radar</title>
+<link rel="stylesheet" href="/static/styles.css?v=11">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="mark">◎</span><span class="brandname">Job Radar</span>
+  </div>
+  <div class="stats">
+    <div class="stat" id="s-companies" title="Companies scanned, out of every company in the DB">
+      <div class="label">Companies</div>
+      <div class="value"><span id="s-crawled">0</span><span class="of">/<span id="s-indb">0</span></span></div></div>
+    <div class="stat" title="Jobs scored, out of open jobs that passed the filters"><div class="label">Jobs checked</div>
+      <div class="value"><span id="s-checked">0</span><span class="of">/<span id="s-total">0</span></span></div></div>
+    <div class="stat"><div class="label">Would apply</div><div class="value" id="s-hire">0</div></div>
+    <div class="stat"><div class="label">Avg. match</div><div class="value" id="s-avg">0.00</div></div>
+    <div class="stat"><div class="label">Time</div><div class="value" id="s-time">0.0</div></div>
+    <div class="stat"><div class="label">Cost</div><div class="value" id="s-cost">$0.00</div></div>
+  </div>
+</header>
+
+<div class="titlerow">
+  <div class="titlehead">
+    <h1>Picking the best company for <span id="who">you</span></h1>
+    <div id="stlegend" class="stlegend" title="What the dot on a job tile means, and how many jobs have it"></div>
+  </div>
+  <div class="controls">
+    <input id="q" class="search" type="search" autocomplete="off"
+           placeholder="Search role or company — e.g. react, intern, Adobe">
+    <select id="minscore" class="sel" title="Minimum match">
+      <option value="0">any match</option>
+      <option value="5">5+</option>
+      <option value="6">6+</option>
+      <option value="7">7+</option>
+      <option value="8">8+</option>
+    </select>
+    <select id="co" class="sel" title="Company"><option value="">all companies</option></select>
+    <select id="rolefilter" class="sel" title="Role">
+      <option value="">all roles</option>
+      <!-- one option per role found in the jobs, filled in by app.js (fillRoles) -->
+    </select>
+    <select id="stfilter" class="sel" title="Application status">
+      <option value="">any status</option>
+      <option value="none">not applied yet</option>
+      <option value="any">all I've acted on</option>
+      <!-- one option per status, filled in by app.js from STATUS_LABEL -->
+    </select>
+    <label class="chk"><input type="checkbox" id="newonly"> new this week</label>
+    <button id="open-config" class="navbtn" type="button" title="Upload resume and edit job search config (skills, experience, roles, filters)">Resume &amp; Config</button>
+    <a class="navbtn" href="/apply" id="applylink" title="Opens the job queue on the right half of the screen and the AI's Chrome window on the left">Job apply queue</a>
+    <a class="navbtn" href="/history">Job apply history</a>
+  </div>
+</div>
+
+<!-- One time range for both: the jobs shown below, and what a Scan scores.
+     Locked while a scan runs, also after a reload, until it is done. -->
+<div class="scanrow">
+  <label for="posted" class="sr-label">Jobs posted in</label>
+  <select id="posted" class="sel"
+          title="When the job site says the job was posted. Jobs with no known date show only with 'any time'. Checked before every other filter, and a Scan scores only these.">
+    <option value="0">any time</option>
+    <option value="1">the last 24 hours</option>
+    <option value="3">the last 3 days</option>
+    <option value="7">the last 7 days</option>
+    <option value="15">the last 15 days</option>
+    <option value="30">the last 30 days</option>
+  </select>
+  <button id="scan" class="scanbtn">Scan</button>
+  <span id="scanstatus" class="sr-status" aria-live="polite"></span>
+</div>
+
+<div class="batchbar" id="batchbar" hidden>
+  <div class="bb-text"><b id="bb-label">Batch 1</b> <span id="bb-range"></span>
+    <span class="bb-kept" id="bb-kept"></span></div>
+  <div class="bb-track"><i id="bb-fill"></i></div>
+</div>
+
+<main>
+  <section class="gridwrap">
+    <div id="grid" class="grid" aria-label="Jobs, tinted by match strength"></div>
+    <div class="legend">
+      <span>less likely</span><i class="ramp"></i><span>more likely</span>
+      <span class="sep"></span>
+      <span id="gridnote">no jobs yet — press Scan</span>
+    </div>
+  </section>
+
+  <aside class="panel">
+    <div class="selcard">
+      <div class="kicker">Selected job</div>
+      <div class="seljob" id="seljob"><div class="muted">click a tile to see the job and set its status</div></div>
+    </div>
+
+    <div class="row">
+      <div class="profile">
+        <div class="avatar" id="avatar">?</div>
+        <div>
+          <div class="kicker">Profile</div>
+          <div class="pname" id="p-name">—</div>
+          <div class="pmeta" id="p-headline"></div>
+          <div class="pmeta" id="p-location"></div>
+          <div class="pmeta p-actions">
+            <span id="p-resume"></span>
+            <button type="button" id="quick-upload" class="linkbtn">Upload resume</button>
+            <button type="button" id="quick-config" class="linkbtn">Edit config</button>
+            <input type="file" id="quick-resume-file" accept=".pdf,.docx,.txt" hidden>
+          </div>
+        </div>
+      </div>
+      <div class="looking" id="looking">
+        <div class="kicker">Looking at</div>
+        <div class="lk-company" id="lk-company">idle</div>
+        <div class="lk-title" id="lk-title"></div>
+        <div class="lk-score" id="lk-score"></div>
+      </div>
+    </div>
+
+    <div class="kicker sec">Your skills <span class="muted">· most done first</span></div>
+    <div class="skills" id="skills"><span class="muted">reading your resume…</span></div>
+    <div class="skillkey muted">
+      <i class="sk top"></i>your 10/10 · <i class="sk good"></i>your 8/10 · <i class="sk strong"></i>used at work · <i class="sk working"></i>in a project ·
+      <i class="sk listed"></i>only listed</div>
+
+    <div class="kicker sec">Build next</div>
+    <div class="workon" id="workon"></div>
+
+    <div class="kicker sec">Experience</div>
+    <ul class="exp" id="exp"><li class="muted">loading…</li></ul>
+
+    <div class="kicker sec">Checking</div>
+    <ul class="checks" id="checks"></ul>
+
+    <div class="kicker sec">Recent crawls</div>
+    <ul class="crawls" id="crawls"><li class="muted">no crawl recorded yet</li></ul>
+
+    <div class="kicker sec">High probability of interviewing</div>
+    <div class="tops" id="tops"><div class="muted">nothing scored yet</div></div>
+  </aside>
+</main>
+
+<div id="config-modal" class="cfg-overlay" hidden>
+  <div class="cfg-modal" role="dialog" aria-modal="true" aria-labelledby="cfg-title">
+    <div class="cfg-head">
+      <div>
+        <div class="kicker">Job Search Settings &amp; Resume</div>
+        <h2 id="cfg-title">Resume &amp; Search Config</h2>
+      </div>
+      <div class="cfg-head-right">
+        <span class="cfg-badge" id="cfg-storage" title="Database backend">SQLite</span>
+        <button type="button" id="cfg-close" class="cfg-x" aria-label="Close">×</button>
+      </div>
+    </div>
+
+    <form id="cfg-form" class="cfg-body">
+      <section class="cfg-sec">
+        <div class="cfg-sec-head">
+          <h3>Resume on Instance</h3>
+          <span class="muted">Stored locally on this server in <code>resumes/</code></span>
+        </div>
+        <div class="cfg-resume-row">
+          <select id="cfg-resume-select" class="sel cfg-select" title="Active resume on server"></select>
+          <label class="navbtn cfg-upload-lbl" for="cfg-resume-file">Choose PDF / DOCX / TXT</label>
+          <input type="file" id="cfg-resume-file" accept=".pdf,.docx,.txt" hidden>
+          <button type="button" id="cfg-resume-upload" class="scanbtn">Upload &amp; Activate</button>
+        </div>
+        <div class="muted cfg-hint" id="cfg-resume-status"></div>
+      </section>
+
+      <section class="cfg-sec">
+        <div class="cfg-sec-head">
+          <h3>Experience &amp; Target Profile</h3>
+          <span class="muted">Used by the experience gate and LLM scorer</span>
+        </div>
+        <div class="cfg-grid">
+          <label class="cfg-field">
+            <span>Max required years</span>
+            <input type="number" id="cfg-max-years" min="0" max="30" placeholder="blank = no limit">
+            <small>e.g. <code>1</code> keeps fresher &amp; 0–2 yr roles, drops 2+ yrs</small>
+          </label>
+          <label class="cfg-field">
+            <span>Min match score to alert/email (0–10)</span>
+            <input type="number" id="cfg-min-score" min="0" max="10" step="0.5">
+            <small>Jobs at or above this score show in Would apply &amp; digests</small>
+          </label>
+        </div>
+        <label class="cfg-field">
+          <span>Candidate notes (sent to AI scorer)</span>
+          <textarea id="cfg-notes" rows="3" placeholder="e.g. SDE-1 roles in India open to 0-2 years of experience..."></textarea>
+        </label>
+      </section>
+
+      <section class="cfg-sec">
+        <div class="cfg-sec-head">
+          <h3>Skills</h3>
+          <span class="muted">Comma-separated; used for matching, ranking, and skill-match fallback</span>
+        </div>
+        <label class="cfg-field">
+          <span>Top skills (10/10)</span>
+          <textarea id="cfg-skills-top" rows="2" placeholder="JavaScript, TypeScript, Node.js, React, PostgreSQL, ..."></textarea>
+        </label>
+        <label class="cfg-field">
+          <span>Good skills (8/10)</span>
+          <input type="text" id="cfg-skills-good" placeholder="WebSockets, Git, DSA, OOPs, ...">
+        </label>
+        <div class="cfg-inline">
+          <label class="chk"><input type="checkbox" id="cfg-sm-enabled"> Enable skill-match fallback for generic engineering titles</label>
+          <label class="cfg-mini">Min matching top skills: <input type="number" id="cfg-sm-min" min="1" max="20"></label>
+        </div>
+      </section>
+
+      <section class="cfg-sec">
+        <div class="cfg-sec-head">
+          <h3>Target Roles</h3>
+          <button type="button" id="cfg-add-role" class="navbtn">+ Add role</button>
+        </div>
+        <div id="cfg-roles" class="cfg-roles"></div>
+        <div class="cfg-hint muted">Jobs matching none of these roles (and not rescued by skill-match) are dropped before scoring. If you leave all roles empty, <code>title_include</code> is used instead.</div>
+      </section>
+
+      <section class="cfg-sec">
+        <div class="cfg-sec-head">
+          <h3>Locations, Exclusions &amp; Discovery</h3>
+          <span class="muted">Comma-separated values</span>
+        </div>
+        <label class="cfg-field">
+          <span>Locations (empty = anywhere)</span>
+          <input type="text" id="cfg-locations" placeholder="india, bengaluru, remote, ...">
+        </label>
+        <div class="cfg-grid">
+          <label class="cfg-field">
+            <span>Exclude title substrings</span>
+            <input type="text" id="cfg-title-exclude" placeholder="senior, staff engineer, manager, lead, ...">
+          </label>
+          <label class="cfg-field">
+            <span>Exclude whole title words</span>
+            <input type="text" id="cfg-title-exclude-words" placeholder="intern, interns, internship">
+          </label>
+        </div>
+        <label class="cfg-field">
+          <span>Blocked companies</span>
+          <input type="text" id="cfg-blocked-companies" placeholder="tcs, infosys, cognizant, ...">
+        </label>
+        <div class="cfg-inline">
+          <label class="chk"><input type="checkbox" id="cfg-disc-enabled"> Broad aggregator discovery enabled</label>
+        </div>
+        <label class="cfg-field">
+          <span>Discovery search queries</span>
+          <input type="text" id="cfg-disc-queries" placeholder="full stack developer, backend engineer, node.js">
+        </label>
+      </section>
+
+      <section class="cfg-sec">
+        <div class="cfg-sec-head">
+          <h3>Scoring &amp; Database Maintenance</h3>
+        </div>
+        <div class="cfg-grid cfg-grid-3">
+          <label class="cfg-field">
+            <span>LLM provider</span>
+            <select id="cfg-llm-provider" class="sel">
+              <option value="groq">groq</option>
+              <option value="xkiro">xkiro</option>
+              <option value="xai">xai</option>
+              <option value="openrouter">openrouter</option>
+              <option value="cursor">cursor</option>
+              <option value="jev">jev</option>
+              <option value="local">local</option>
+              <option value="none">none</option>
+            </select>
+          </label>
+          <label class="cfg-field">
+            <span>LLM model</span>
+            <input type="text" id="cfg-llm-model" placeholder="openai/gpt-oss-120b">
+          </label>
+          <label class="cfg-field">
+            <span>Daily token limit</span>
+            <input type="number" id="cfg-token-limit" min="0" step="1000">
+          </label>
+          <label class="cfg-field">
+            <span>Remove jobs older than (days)</span>
+            <input type="number" id="cfg-prune-days" min="0" step="1">
+            <small>Runs automatically on every scan (<code>7</code> = 7 days, <code>0</code> = off)</small>
+          </label>
+          <label class="cfg-field">
+            <span>Expire after (days)</span>
+            <input type="number" id="cfg-expire-days" min="0" step="1">
+          </label>
+          <label class="cfg-field">
+            <span>Auto-email every (hours)</span>
+            <input type="number" id="cfg-auto-hours" min="0" step="0.5">
+          </label>
+        </div>
+      </section>
+    </form>
+
+    <div class="cfg-foot">
+      <span id="cfg-msg" class="cfg-msg" aria-live="polite"></span>
+      <div class="cfg-foot-btns">
+        <button type="button" id="cfg-cancel" class="navbtn">Cancel</button>
+        <button type="button" id="cfg-save" class="scanbtn">Save config</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script type="module" src="/static/app.js?v=23"></script>
+</body>
+</html>

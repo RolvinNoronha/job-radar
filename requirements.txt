@@ -1,0 +1,17 @@
+requests>=2.31
+PyYAML>=6.0
+pypdf>=4.2
+
+# Only needed if llm.provider is "jev". Harmless to install either way.
+typesafe-sdk
+fastapi>=0.110
+uvicorn[standard]>=0.29
+python-multipart>=0.0.9
+psycopg[binary]>=3.2
+
+# Only needed for `import-applied` on .xlsx files.
+openpyxl>=3.1
+
+# The AI apply engine (web UI: Apply status). After installing, once:
+#   python -m playwright install chromium
+playwright>=1.47

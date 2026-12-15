@@ -1,0 +1,20 @@
+services:
+  jobradar:
+    build:
+      context: .
+      # Set INSTALL_PLAYWRIGHT: "true" if you want headless Chromium rendering for JS career sites
+      args:
+        INSTALL_PLAYWRIGHT: "false"
+    container_name: jobradar
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      JOBRADAR_HOST: "0.0.0.0"
+      JOBRADAR_PORT: "8765"
+    ports:
+      - "8765:8765"
+    volumes:
+      # Persist uploaded resumes and UI-edited config.yaml on the OCI instance
+      - ./resumes:/app/resumes
+      - ./config.yaml:/app/config.yaml

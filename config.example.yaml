@@ -1,0 +1,122 @@
+# ---- who gets the digest ----
+email:
+  to: you@example.com
+  from: you@example.com        # the Gmail account that sends
+  smtp_host: smtp.gmail.com
+  smtp_port: 587
+  # password comes from the env var JOBRADAR_SMTP_PASSWORD (Gmail App Password)
+
+# ---- your resume ----
+resume_path: resume.pdf                # your CV, gitignored
+
+# ---- companies you want watched ----
+# companies.json (in the repo) lists ~5,500 companies with India careers
+# pages; it is loaded into jobradar.db on the first run. Delete this line to
+# watch only the companies below.
+companies_file: companies.json
+# Your own additions. board: greenhouse | lever | ashby | workable | workday | oracle
+# slug:  the company handle on that board
+companies:
+  - { name: 'Anthropic', board: greenhouse, slug: 'anthropic', domain: anthropic.com }
+  - { name: 'Stripe', board: greenhouse, slug: 'stripe', domain: stripe.com }
+  - { name: 'Notion', board: ashby, slug: 'notion', domain: notion.so }
+  - { name: 'Figma', board: greenhouse, slug: 'figma', domain: figma.com }
+  - { name: 'Databricks', board: greenhouse, slug: 'databricks', domain: databricks.com }
+  - { name: 'Ramp', board: ashby, slug: 'ramp', domain: ramp.com }
+  - { name: 'HackerRank', board: greenhouse, slug: 'hackerrank', domain: hackerrank.com }
+  - { name: 'Adobe', board: workday, slug: 'adobe/wd5/external_experienced', domain: adobe.com }
+  - { name: 'NVIDIA', board: workday, slug: 'nvidia/wd5/NVIDIAExternalCareerSite', domain: nvidia.com }
+  - { name: 'Salesforce', board: workday, slug: 'salesforce/wd12/External_Career_Site', domain: salesforce.com }
+  - { name: 'Fidelity', board: workday, slug: 'fmr/wd1/FidelityCareers', domain: fidelity.com }
+  - { name: 'Oracle', board: oracle, slug: 'eeho.fa.us2.oraclecloud.com/CX_1', domain: oracle.com }
+  - { name: 'Dell', board: oracle, slug: 'enterpriseplatform.dell.com/CX_1', domain: dell.com }
+  - { name: 'Atlassian', board: atlassian, slug: 'atlassian', domain: atlassian.com }
+
+# ---- broad discovery from free aggregators ----
+discovery:
+  enabled: true
+  queries: ["full stack developer", "react developer", "node.js",
+            "backend engineer", "python developer", "ai engineer"]
+  max_per_query: 40
+
+# ---- filtering ----
+filters:
+  # keep a job only if its title matches one of these (case-insensitive substrings).
+  # empty list = keep everything.
+  title_include: ["engineer", "developer", "scientist", "intern", "analyst"]
+  title_exclude: ["staff", "principal", "director", "manager", "vp ",
+                  "head of", "lead ", "architect", "10+ years"]
+  locations: []                        # e.g. ["india", "remote"]; empty = anywhere
+  # With `roles:` set (see jobradar/roles.py), a title naming no role is
+  # dropped. skill_match keeps such a job when its title is an engineering one
+  # and its full posting names min_skills of your skills.top
+  # (jobradar/skillmatch.py). Shown as role "Skill match".
+  # skill_match:
+  #   enabled: true
+  #   min_skills: 3
+  #   priority: 6                      # sorts after your own roles
+  #   title_words: ["engineer", "developer", "programmer", "sde", "member of technical staff"]
+  #   exclude_words: ["qa", "test", "sales", "support", "data", "devops", "android", "ios",
+  #                   "mechanical", "electrical", "embedded", "salesforce", ".net", "php"]
+
+# ---- decision model ----
+llm:
+  # xkiro - OpenAI-compatible gateway. Mistral Large 3 is free there and is the
+  # only free frontier-size model with no reasoning mode, which suits this task:
+  # judgement, not deliberation.
+  provider: xkiro
+  model: mistralai/mistral-large-2512
+
+  min_score: 6                  # 0-10; only jobs at/above this get emailed
+
+  # --- token economy -----------------------------------------------------
+  # The free tier is a fixed daily budget. Three things keep a full board
+  # inside it:
+  #   triage      - score obviously-hopeless jobs locally for free, so only
+  #                 plausible ones cost tokens (roughly halves the work)
+  #   batch_size  - one request per N jobs, so per-call overhead is amortised
+  #   the budget  - the scan stops while there is still room, and resumes
+  #                 next run; it never exhausts the key
+  triage: false                 # send everything to the model; triage was scoring
+                                # non-senior engineering roles too low on title alone
+  triage_floor: 3               # local score below this is settled locally
+  batch_size: 25
+  tokens_per_batch: 3400        # observed 2.1k-5.2k; the per-batch gate is the real guard
+  daily_token_limit: 1000000    # doubled after Telegram verification
+  max_to_score: 5000
+
+
+# ---- email digest ----
+digest:
+  max_jobs: 60                         # most jobs one email will list
+
+# While the web app (start.bat / run-web.sh) is open it scans and emails new
+# openings: once at start, then every every_hours. 0 turns it off.
+auto_email:
+  every_hours: 2
+
+# ---- same-day alerts ----
+# The weekly digest is for browsing. This is for employers where a week's
+# delay costs you something: checked hourly, mailed the moment a role appears.
+alerts:
+  # Checked daily. Keep this short - the daily run fetches only these, so a
+  # shortlist is seconds of work where all 55 would be half an hour.
+  companies: [Adobe, Oracle, Atlassian]   # checked daily; keep it short
+  min_score: 6                         # unscored jobs always alert
+  max_per_alert: 15
+
+# ---- database cleanup ----
+prune_after_days: 7                    # remove jobs older than 7 days on every scan (0 = keep forever)
+expire_after_days: 45                  # mark postings older than this as expired
+
+# ---- scan speed ----
+# fetch_concurrency: 16       # boards read at once
+# Slow careers sites get their own queue so they never hold up the fast ones.
+# slow_concurrency: 4         # of those workers, how many serve the slow queue
+# slow_after_secs: 8          # a board this slow last time starts in the slow queue
+# fast_timeout: 8             # seconds a fast-queue request gets; a timeout moves the board to the slow queue
+
+# ---- reading each posting (jobradar/details/) ----
+# details:
+#   browser: true             # render pages drawn by JavaScript in headless Chromium
+#   browser_max: 25           # at most this many renders per scan
