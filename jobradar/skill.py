@@ -1197,31 +1197,49 @@ def print_report(
 # Application entry point
 # ---------------------------------------------------------------------------
 
+_DEMAND_CACHE: dict[str, tuple[float, list[dict]]] = {}
+_DEMAND_TTL_SECS = 600
+
+
+def invalidate_demand_cache() -> None:
+    _DEMAND_CACHE.clear()
+
+
 def report_for(
     root: Path,
     cfg: dict,
     store,
 ) -> dict:
     """
-    Build the skill report using the configured resume and all stored jobs.
+    Build the skill report using the configured resume and stored jobs.
     """
-
+    import time
     from .resume import extract_text
 
     text = extract_text(
         root / cfg["resume_path"]
     )
 
-    jobs = [
-        dict(row)
-        for row in store.db.execute(
-            """
-            SELECT title, description
-            FROM jobs
-            WHERE length(COALESCE(description, '')) > 200
-            """
-        )
-    ]
+    dsn = getattr(store.db, "dsn", "") if getattr(store, "_is_pg", False) else ""
+    now = time.time()
+    cached = _DEMAND_CACHE.get(dsn) if dsn else None
+    if cached is not None and now - cached[0] < _DEMAND_TTL_SECS:
+        jobs = cached[1]
+    else:
+        jobs = [
+            dict(row)
+            for row in store.db.execute(
+                """
+                SELECT title, SUBSTR(COALESCE(description, ''), 1, 4000) AS description
+                FROM jobs
+                WHERE length(COALESCE(description, '')) > 200
+                ORDER BY first_seen DESC
+                LIMIT 400
+                """
+            )
+        ]
+        if dsn:
+            _DEMAND_CACHE[dsn] = (now, jobs)
 
     return skill_report(
         text,

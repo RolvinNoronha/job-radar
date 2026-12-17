@@ -394,6 +394,31 @@ class Store:
     def known_ids(self) -> set[str]:
         return {r[0] for r in self.db.execute("SELECT id FROM jobs")}
 
+    def existing_ids(self, ids: list[str]) -> set[str]:
+        """Subset of `ids` already stored in `jobs` (avoids downloading the full ID table)."""
+        out: set[str] = set()
+        uniq = list(dict.fromkeys(ids))
+        for i in range(0, len(uniq), 500):
+            chunk = uniq[i:i + 500]
+            marks = ",".join("?" * len(chunk))
+            out.update(r[0] for r in self.db.execute(
+                f"SELECT id FROM jobs WHERE id IN ({marks})", chunk))
+        return out
+
+    def known_meta(self, ids: list[str]) -> dict[str, dict]:
+        """Lightweight metadata for stored jobs (no 20 KB description column)."""
+        out: dict[str, dict] = {}
+        uniq = list(dict.fromkeys(ids))
+        for i in range(0, len(uniq), 500):
+            chunk = uniq[i:i + 500]
+            marks = ",".join("?" * len(chunk))
+            for r in self.db.execute(
+                f"SELECT id, years_min, experience, role, role_rank, role_bonus, closes_at "
+                f"FROM jobs WHERE id IN ({marks})", chunk
+            ):
+                out[r["id"]] = dict(r)
+        return out
+
     def mark_closed(self, companies: list[str], run_ts: float | None = None) -> list:
         """A tracked job that stopped appearing on its board is treated as closed.
         Only applies to companies we actually fetched successfully this run.
@@ -405,8 +430,8 @@ class Store:
             return []
         marks = ",".join("?" * len(companies))
         rows = self.db.execute(
-            f"""SELECT * FROM jobs WHERE company IN ({marks})
-                AND closed_at IS NULL AND last_seen < ?""",
+            f"""SELECT id, company, title, url, closed_at FROM jobs
+                WHERE company IN ({marks}) AND closed_at IS NULL AND last_seen < ?""",
             (*companies, run_ts),
         ).fetchall()
         if rows:
@@ -427,11 +452,27 @@ class Store:
         )
         self.db.commit()
 
-    def unscored(self, limit: int) -> list:
-        return self.db.execute(
-            f"SELECT * FROM jobs WHERE score IS NULL AND closed_at IS NULL AND {_NOT_APPLIED} "
-            "ORDER BY first_seen DESC LIMIT ?", (limit,)
+    def unscored(self, limit: int, exclude_ids: set[str] | None = None,
+                 posted_since: float = 0) -> list:
+        clauses = ["score IS NULL", "closed_at IS NULL", _NOT_APPLIED]
+        params: list = []
+        if posted_since:
+            clauses.append("posted_at >= ?")
+            params.append(posted_since)
+        if exclude_ids and len(exclude_ids) <= 400:
+            ex = list(exclude_ids)
+            marks = ",".join("?" * len(ex))
+            clauses.append(f"id NOT IN ({marks})")
+            params.extend(ex)
+        where = " AND ".join(clauses)
+        fetch_n = limit if not (exclude_ids and len(exclude_ids) > 400) else limit + len(exclude_ids)
+        rows = self.db.execute(
+            f"SELECT * FROM jobs WHERE {where} ORDER BY first_seen DESC LIMIT ?",
+            (*params, fetch_n),
         ).fetchall()
+        if exclude_ids and len(exclude_ids) > 400:
+            rows = [r for r in rows if r["id"] not in exclude_ids][:limit]
+        return rows
 
     # -- reporting ----------------------------------------------------------
     def unscored_count(self) -> int:
@@ -950,10 +991,11 @@ class Store:
             self.db.commit()
         return result
 
-    def companies(self, enabled_only: bool = False) -> list[dict]:
+    def companies(self, enabled_only: bool = False, slim: bool = False) -> list[dict]:
+        cols = "name, board, slug, careers_url, domain" if slim else "*"
         where = "WHERE enabled = 1 AND board != 'other'" if enabled_only else ""
         return [dict(r) for r in self.db.execute(
-            f"SELECT * FROM companies {where} ORDER BY lower(name)")]
+            f"SELECT {cols} FROM companies {where} ORDER BY lower(name)")]
 
     def export_companies(self, path: str | Path) -> int:
         """Write the whole table to a JSON file - the readable copy of the DB.

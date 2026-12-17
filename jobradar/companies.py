@@ -183,7 +183,7 @@ def config_companies(store: Store) -> list[dict]:
     from .portals import is_portal_company
     return [{"name": c["name"], "board": c["board"], "slug": c["slug"],
              **({"domain": c["domain"]} if c["domain"] else {})}
-            for c in store.companies(enabled_only=True) if not is_portal_company(c)]
+            for c in store.companies(enabled_only=True, slim=True) if not is_portal_company(c)]
 
 
 # --------------------------------------------------------------------------

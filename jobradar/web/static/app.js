@@ -671,6 +671,7 @@ async function runSearch() {
 
 function startScan() {
   act().scanStarted();
+  let lastStateRefresh = 0;
   // smart: every careers page, every time - companies with India tech jobs
   // first; the "posted" range: only jobs posted in it are scored
   const es = new EventSource(`/api/scan?limit=3000&smart=true&days=${act().filters.days}`);
@@ -678,7 +679,11 @@ function startScan() {
     const d = JSON.parse(ev.data);
     act().scanEvent(d);
     if (d.type === "fetched") {
-      loadState();                       // that batch's jobs onto the grid
+      const now = Date.now();
+      if ((d.new || d.closed || d.pruned) && now - lastStateRefresh >= 15000) {
+        lastStateRefresh = now;
+        loadState();                       // refresh grid only when something changed
+      }
     } else if (d.type === "done") {
       es.close();
       // reload first so the finale ranks the full board, not just this run's batch

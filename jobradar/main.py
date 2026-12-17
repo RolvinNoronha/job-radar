@@ -53,10 +53,12 @@ def ensure_config(path: Path) -> Path:
     return path
 
 
-def load_config(path: Path, store: Store | None = None) -> dict:
+def load_config(path: Path, store: Store | None = None, include_companies: bool = True) -> dict:
     if not path.exists():
         sys.exit(f"No config at {path}. Copy config.example.yaml to config.yaml and edit it.")
     cfg = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    if not include_companies:
+        return cfg
     # The company list lives in the `companies` table (see companies.py);
     # companies.json is its readable export. Entries written in config.yaml
     # itself still work and come first. On first run the table is seeded
@@ -141,6 +143,18 @@ def details_report(cfg: dict) -> details.Report:
     return details.Report(browser_max=int(d.get("browser_max", 25)) if d.get("browser", True) else 0)
 
 
+def _known_years(meta: dict) -> int | None:
+    if meta.get("years_min") is not None:
+        return int(meta["years_min"])
+    exp = (meta.get("experience") or "").strip().lower()
+    if not exp or exp == "not stated":
+        return None
+    if exp.startswith("fresher"):
+        return 0
+    m = re.match(r"(\d+)\s*\+", exp)
+    return int(m.group(1)) if m else None
+
+
 def select_jobs(all_jobs: list[dict], cfg: dict, store: Store, days: int = 0,
                 report: details.Report | None = None) -> list[dict]:
     """Apply the filters, reading each new posting in full.
@@ -154,7 +168,7 @@ def select_jobs(all_jobs: list[dict], cfg: dict, store: Store, days: int = 0,
     postings that are actually new."""
     f = cfg.get("filters", {})
     cheap = [j for j in all_jobs if passes_filters(j, f, check_experience=False)]
-    known = store.known_ids()
+    known = store.existing_ids([j["id"] for j in cheap])
     # Posting date first: a NEW job posted before the range (the Scan's time
     # range, else prune_after_days / expire_after_days) is never a fit, so it is
     # dropped before its page is read. Jobs already saved stay, so none looks closed.
@@ -167,12 +181,31 @@ def select_jobs(all_jobs: list[dict], cfg: dict, store: Store, days: int = 0,
     def in_range(j: dict) -> bool:
         return not limit or j["id"] in known or not j.get("posted_at") or j["posted_at"] >= since
     cheap = [j for j in cheap if in_range(j)]
-    # A job seen before is judged on the full description saved for it, not
-    # the one-line summary its board's list gives.
-    saved = store.descriptions([j["id"] for j in cheap if j["id"] in known])
+
+    # For already-stored jobs, read lightweight metadata instead of 20 KB
+    # descriptions. Only fetch stored descriptions for known jobs if metadata
+    # is incomplete (e.g. legacy rows without saved experience/role).
+    known_ids = [j["id"] for j in cheap if j["id"] in known]
+    meta = store.known_meta(known_ids) if known_ids else {}
+    need_desc: list[str] = []
     for j in cheap:
-        if len(saved.get(j["id"]) or "") > len(j.get("description") or ""):
-            j["description"] = saved[j["id"]]
+        if j["id"] not in known:
+            continue
+        m = meta.get(j["id"], {})
+        if m.get("closes_at") and not j.get("closes_at"):
+            j["closes_at"] = m["closes_at"]
+        if (f.get("max_required_years") is not None
+                and m.get("years_min") is None and not m.get("experience")):
+            need_desc.append(j["id"])
+        elif (f.get("roles") and not m.get("role")
+                and classify(j["title"], f["roles"]) is None):
+            need_desc.append(j["id"])
+    if need_desc:
+        saved = store.descriptions(need_desc)
+        for j in cheap:
+            if len(saved.get(j["id"]) or "") > len(j.get("description") or ""):
+                j["description"] = saved[j["id"]]
+
     new = [j for j in cheap if j["id"] not in known]
     need = [j for j in new if details.needs_page(j)]
     if need:
@@ -187,8 +220,28 @@ def select_jobs(all_jobs: list[dict], cfg: dict, store: Store, days: int = 0,
     now = time.time()
     cheap = [j for j in cheap if in_range(j) and not (j.get("closes_at") and j["closes_at"] < now)]
     kept = []
+    max_yrs = f.get("max_required_years")
     for j in cheap:
-        if too_senior(j, f.get("max_required_years")):
+        if j["id"] in known and j["id"] in meta and j["id"] not in need_desc:
+            m = meta[j["id"]]
+            yrs = _known_years(m)
+            if max_yrs is not None and yrs is not None and yrs > max_yrs:
+                continue
+            if f.get("roles"):
+                role = classify(j["title"], f["roles"])
+                if not role:
+                    if m.get("role"):
+                        role = {"role": m["role"], "role_rank": m.get("role_rank"),
+                                "role_bonus": m.get("role_bonus") or 0}
+                    else:
+                        continue
+            else:
+                role = {}
+            j["experience"] = m.get("experience") or details.years_label(yrs)
+            j.update(role)
+            kept.append(j)
+            continue
+        if too_senior(j, max_yrs):
             continue
         # A title that names no role got this far only as a skill-match
         # candidate; now that its posting is read, it stays if it asks for

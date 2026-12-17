@@ -55,7 +55,17 @@ _lock = threading.Lock()
 
 def cfg():
     path = ensure_config(ROOT / "config.yaml")
-    return load_config(path)
+    return load_config(path, include_companies=False)
+
+
+_DEFAULT_CFG_FN = cfg
+
+
+def _scan_cfg():
+    if cfg is not _DEFAULT_CFG_FN:
+        return cfg()
+    path = ensure_config(ROOT / "config.yaml")
+    return load_config(path, include_companies=True)
 
 
 def store():
@@ -702,17 +712,27 @@ def state():
     jobs = _mosaic([dict(r) for r in rows], limit=4000)
     scored = [j for j in jobs if j["score"] is not None]
     threshold = c.get("llm", {}).get("min_score", 6)
-    # Companies tile: boards read successfully out of every company in the DB;
-    # its tooltip adds how many of those have a board Job Radar can read.
-    listed = {e["name"] for e in c.get("companies", [])}
-    read = listed & set(s.board_ages())
+    # Companies tile: boards read successfully out of every company in the DB.
+    listed_cfg = c.get("companies") or []
+    if listed_cfg:
+        listed = {e["name"] for e in listed_cfg}
+        read = listed & set(s.board_ages())
+        crawled_count, listed_count = len(read), len(listed)
+    else:
+        listed_count = s.db.execute(
+            "SELECT COUNT(*) FROM companies WHERE enabled = 1 AND board != 'other'"
+        ).fetchone()[0]
+        crawled_count = s.db.execute(
+            "SELECT COUNT(*) FROM boards b WHERE EXISTS ("
+            "SELECT 1 FROM companies c WHERE c.name = b.company AND c.enabled = 1 AND c.board != 'other')"
+        ).fetchone()[0]
     return {
         "jobs": jobs,
-        "companies": [e["name"] for e in c.get("companies", [])],
+        "companies": [e["name"] for e in listed_cfg],
         "crawls": s.recent_crawls(8),
         "stats": {
-            "crawled": len(read),
-            "listed": len(listed),
+            "crawled": crawled_count,
+            "listed": listed_count,
             "in_db": s.db.execute("SELECT COUNT(*) FROM companies").fetchone()[0],
             "checked": len(scored),
             "total": len(jobs),
@@ -763,7 +783,7 @@ def _scan_events(limit: int, full: bool = False, days: int = 0, smart: bool = Fa
     second scores whatever has been saved, so neither waits on the other.
     days: only jobs posted in the last `days` days are scored (the page's
     "posted" filter); every job is still saved, so none looks closed."""
-    c = cfg()
+    c = _scan_cfg()
     started = time.time()
     q: queue.Queue = queue.Queue()
 
@@ -791,10 +811,11 @@ def _scan_events(limit: int, full: bool = False, days: int = 0, smart: bool = Fa
             while not halt.is_set():
                 # Read before querying: a group saved after this is caught next pass.
                 last = fetched_all.is_set()
-                rows = [r for r in s.unscored(limit) if r["id"] not in tried]
-                if days:
-                    since = time.time() - days * 86400
-                    rows = [r for r in rows if (r["posted_at"] or 0) >= since]
+                remaining = limit - len(tried)
+                if remaining <= 0:
+                    return
+                since = time.time() - days * 86400 if days else 0
+                rows = s.unscored(min(per, remaining), exclude_ids=tried, posted_since=since)
                 if not rows:
                     if last:
                         return
@@ -956,6 +977,8 @@ def _scan_events(limit: int, full: bool = False, days: int = 0, smart: bool = Fa
                 scoring.join()
             if crawl is not None:
                 s.finish_crawl(crawl)
+            from ..skill import invalidate_demand_cache
+            invalidate_demand_cache()
             with _lock:
                 _state["scanning"] = False
             q.put(None)
